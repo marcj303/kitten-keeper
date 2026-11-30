@@ -165,7 +165,7 @@ static void audioTask(void*) {
   bool paOn = false;
   for (;;) {
     Msg m;
-    TickType_t wait = (v.active() || quietBlocks < 20) ? 0 : pdMS_TO_TICKS(25);
+    TickType_t wait = (v.active() || quietBlocks < 20) ? 0 : portMAX_DELAY;   // idle: sleep until a sound is queued, no polling
     if (xQueueReceive(q, &m, wait) == pdTRUE) {
       if (m.snd < cat::SND_COUNT) v.start(m.snd, m.vol);
       if (!paOn) { digitalWrite(PA_PIN, HIGH); paOn = true; delay(5); }
@@ -192,7 +192,7 @@ static void audioTask(void*) {
 void audioBegin() {
   pinMode(PA_PIN, OUTPUT);
   digitalWrite(PA_PIN, LOW);
-  i2s.setPins(I2S_BCK_IO, I2S_WS_IO, I2S_DO_IO, I2S_DI_IO, I2S_MCK_IO);
+  i2s.setPins(I2S_BCK_IO, I2S_WS_IO, I2S_DO_IO, -1, I2S_MCK_IO);   // no data-in pin: the microphone is never read
   if (!i2s.begin(I2S_MODE_STD, SR, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO, I2S_STD_SLOT_BOTH)) {
     Serial.println("[audio] i2s begin failed");
     return;
@@ -211,6 +211,11 @@ void audioBegin() {
     Serial.println("[audio] es8311 config failed");
     return;
   }
+  // Microphone off at the codec: mute the ADC (REG17) and power down its PGA + modulator (REG0E).
+  auto codecWr = [](uint8_t r, uint8_t v) { Wire.beginTransmission((uint8_t)ES8311_ADDRRES_0); Wire.write(r); Wire.write(v); Wire.endTransmission(); };
+  codecWr(0x17, 0x00);
+  codecWr(0x0E, 0x6A);
+  Serial.println("[audio] mic powered down");
   q = xQueueCreate(8, sizeof(Msg));
   xTaskCreatePinnedToCore(audioTask, "audio", 4096, nullptr, 2, nullptr, 0);
   ready = true;

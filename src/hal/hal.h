@@ -24,6 +24,7 @@ class EspPlatform : public cat::Platform {
   bool rtcGet(cat::DateTime& dt) override;
   void rtcSet(const cat::DateTime& dt) override;
   bool imuRead(float& ax, float& ay, float& az) override;
+  int imuBatch(float (*xyz)[3], int max, uint32_t& periodMs) override;
   bool loadSave(void* buf, uint32_t len) override;
   bool storeSave(const void* buf, uint32_t len) override;
   bool loadSaveBackup(void* buf, uint32_t len) override;

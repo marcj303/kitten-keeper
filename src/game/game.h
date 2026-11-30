@@ -422,6 +422,8 @@ class Game {
   SimCtx ctx(bool away) const;
   void handleEvents();
   void updateMotion();
+  void motionSample(float ax, float ay, float az, uint32_t t);   // one accelerometer sample: tilt, orientation, shake / pickup
+  uint32_t motionT_ = 0;                                         // time stamp of the last sample fed to motion_
   void updatePower();
   void checkAlarm();
   void wake();                    // wake display / reset idle

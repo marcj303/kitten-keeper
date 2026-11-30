@@ -342,8 +342,23 @@ void Game::updateMotion() {
   if (imuAge_ < 99) imuAge_ += dt;
   if (imuT_ < 0.03f) return;
   imuT_ = 0;
+  if (!screenOn_) {   // screen off, CPU waking once a second: the sensor kept every sample since last time, so look at all of them
+    static float s[64][3];
+    uint32_t per = 0;
+    const int n = plat->imuBatch(s, 64, per);
+    if (n > 0) {
+      for (int i = 0; i < n; i++) motionSample(s[i][0], s[i][1], s[i][2], nowMs - (uint32_t)(n - 1 - i) * per);
+      return;
+    }
+  }
   float ax, ay, az;
   if (!plat->imuRead(ax, ay, az)) { if (!(oriCfg_ & ORI_ROTATE_ON)) setFlip(false); return; }   // (no sensor: rotation off keeps it the normal way up)
+  motionSample(ax, ay, az, nowMs);
+}
+
+void Game::motionSample(float ax, float ay, float az, uint32_t t) {
+  if ((int32_t)(t - motionT_) <= 0) t = motionT_ + 1;   // batches can overlap a little: keep the time stamps in order
+  motionT_ = t;
   {
     float gm = sqrtf(ax * ax + ay * ay + az * az);
     if (gm > 0.3f && gm < 3.0f) {   // ignore glitchy samples for tilt (wide band: works even if the g-scale is off); smooth the rest
@@ -352,7 +367,7 @@ void Game::updateMotion() {
     }
   }
   updateOrientation();
-  motion_.feed(ax, ay, az, nowMs);
+  motion_.feed(ax, ay, az, t);
   bool sh = motion_.shake();
   bool pk = motion_.pickup();
   if (!(sh || pk) || !sv.hasCat) return;
@@ -739,7 +754,7 @@ bool Game::frame(Canvas& cv, bool touchDown, int physX, int physY) {
   uint32_t now = plat->millis();
   float d = nowMs ? (now - nowMs) / 1000.0f : 0.033f;
   if (d < 0.001f) d = 0.001f;
-  if (d > 0.1f) d = 0.1f;
+  if (d > (screenOn_ ? 0.1f : 1.5f)) d = screenOn_ ? 0.1f : 1.5f;   // screen off, frames come once a second: keep the clock true
   dt = d;
   nowMs = now;
   fi.keyed = false; gShadowKey = false; gRoomDim = 100;

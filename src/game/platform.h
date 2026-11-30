@@ -48,6 +48,9 @@ class Platform {
   virtual void rtcSet(const DateTime& dt) = 0;
   // Accelerometer in g. Returns false if no fresh sample.
   virtual bool imuRead(float& ax, float& ay, float& az) = 0;
+  // Samples the sensor buffered by itself since the last call (oldest first, in g, periodMs apart). Used with the
+  // screen off, so the CPU can wake once a second and still see every jolt. 0 = none / not supported: use imuRead.
+  virtual int imuBatch(float (*xyz)[3], int max, uint32_t& periodMs) { (void)xyz; (void)max; periodMs = 0; return 0; }
   // Persistent storage of one blob.
   virtual bool loadSave(void* buf, uint32_t len) = 0;   // true only if exactly len bytes were read
   virtual bool storeSave(const void* buf, uint32_t len) = 0;

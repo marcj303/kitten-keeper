@@ -10,6 +10,7 @@
 #include <esp_wifi.h>
 #include <esp_mac.h>
 #include <esp_sleep.h>
+#include <esp_bt.h>
 #include <Arduino_GFX_Library.h>
 #include "board.h"
 #include "hal.h"
@@ -53,6 +54,7 @@ static constexpr int ROWS = 16;          // logical rows per chunk -> 32 physica
 
 static int lastBright = -1;   // -1 = never set, so the first request always goes through
 static bool haveImu = false;
+static bool imuFifo = false;   // the IMU is buffering samples in its FIFO (screen off)
 static uint8_t imuAddr = ADDR_QMI8658;
 static bool haveRtc = false;
 static bool haveAxp = false;
@@ -77,6 +79,7 @@ static bool cst92Read(uint8_t* buf, uint8_t n) {
 static bool imuInit(bool verbose) {
   static const uint8_t ADDRS[2] = {ADDR_QMI8658, 0x6A};
   haveImu = false;
+  imuFifo = false;   // a reset chip starts with its FIFO off
   for (uint8_t a : ADDRS) {
     uint8_t id = 0, rev = 0;
     if (!rd(a, 0x00, &id, 1)) continue;
@@ -124,7 +127,26 @@ static void i2cRecover() {
   digitalWrite(IIC_SDA, HIGH); delayMicroseconds(10);
 }
 
+#ifndef KK_RADIO
+#define KK_RADIO 1   // 1: Wi-Fi (ESP-NOW) comes on only while Explore Together runs. 0: radio never on, Together unavailable
+#endif
+
+// Power the radios down at boot: Wi-Fi off until Explore Together opens it (netOpen), BT controller disabled
+// (nothing uses it), and with KK_RADIO 0 its RAM handed back.
+static void radiosOff() {
+  WiFi.mode(WIFI_OFF);
+  esp_wifi_stop();
+  esp_wifi_deinit();
+  if (esp_bt_controller_get_status() == ESP_BT_CONTROLLER_STATUS_ENABLED) esp_bt_controller_disable();
+  if (esp_bt_controller_get_status() == ESP_BT_CONTROLLER_STATUS_INITED) esp_bt_controller_deinit();
+#if !KK_RADIO
+  esp_bt_controller_mem_release(ESP_BT_MODE_BTDM);
+#endif
+  Serial.println("[hal] wifi + bluetooth off");
+}
+
 void begin() {
+  radiosOff();
   i2cRecover();
   Wire.begin(IIC_SDA, IIC_SCL);
   Wire.setClock(400000);
@@ -220,8 +242,37 @@ void setBrightness(uint8_t level) {
 
 void setFlipped(bool f) { if (f != flipped) stripKnown = false; flipped = f; }
 
-// IMU output rate: ~125 Hz awake, ~28 Hz with the screen off (still plenty to notice it being picked up)
-static void imuRate(bool slow) { if (haveImu) wr(imuAddr, 0x03, slow ? 0x18 : 0x16); }
+// QMI8658 CTRL9 command: write it, wait for CmdDone (STATUSINT bit 7), acknowledge, wait for the flag to clear.
+static bool imuCmd(uint8_t cmd) {
+  if (!wr(imuAddr, 0x0A, cmd)) return false;
+  uint8_t s = 0;
+  int t = 0;
+  for (; t < 20; t++) { if (rd(imuAddr, 0x2D, &s, 1) && (s & 0x80)) break; delay(1); }
+  wr(imuAddr, 0x0A, 0x00);   // CTRL_CMD_ACK
+  for (int i = 0; i < 20; i++) { if (rd(imuAddr, 0x2D, &s, 1) && !(s & 0x80)) break; delay(1); }
+  return t < 20;
+}
+
+// IMU output rate: ~125 Hz awake, read sample by sample. Screen off: ~31 Hz into the sensor's own 64-sample FIFO
+// (2 s of motion), so the CPU can sleep and still see every jolt of a shake when it reads the lot once a second.
+static void imuRate(bool slow) {
+  if (!haveImu) return;
+  wr(imuAddr, 0x08, 0x00);                 // CTRL7: accelerometer off while it is reconfigured
+  wr(imuAddr, 0x03, slow ? 0x18 : 0x16);   // CTRL2: +-4 g, 31.25 Hz / 125 Hz
+  imuFifo = false;
+  if (slow) {
+    if (imuCmd(0x04)) {                    // CTRL_CMD_RST_FIFO
+      wr(imuAddr, 0x13, 32);               // FIFO_WTM_TH (no interrupt pin is wired, so only for completeness)
+      wr(imuAddr, 0x14, 0x0A);             // FIFO_CTRL: 64 samples, stream mode (the oldest drop out when full)
+      imuFifo = true;
+    } else {
+      Serial.println("[hal] imu fifo: no answer, falling back to one sample per wake-up");
+    }
+  } else {
+    wr(imuAddr, 0x14, 0x00);               // FIFO_CTRL: bypass
+  }
+  wr(imuAddr, 0x08, 0x01);                 // CTRL7: accelerometer on
+}
 
 void setPowerSave(bool on) {
   if (on == saveMode) return;
@@ -425,6 +476,37 @@ bool EspPlatform::imuRead(float& ax, float& ay, float& az) {
   return true;
 }
 
+int EspPlatform::imuBatch(float (*xyz)[3], int max, uint32_t& periodMs) {
+  periodMs = 32;   // 31.25 Hz
+  if (!haveImu || !imuFifo || max <= 0) return 0;
+  if (!imuCmd(0x05)) { imuFifo = false; return 0; }   // CTRL_CMD_REQ_FIFO: enter FIFO read mode
+  int n = 0;
+  uint8_t c[2];
+  if (rd(imuAddr, 0x15, c, 2)) {                       // FIFO_SMPL_CNT + FIFO_STATUS: level in 16-bit words
+    int samples = 2 * (((c[1] & 0x03) << 8) | c[0]) / 6;
+    if (samples > 128) samples = 128;
+    int skip = samples > max ? samples - max : 0;      // keep the newest
+    const float k = 4.0f / 32768.0f;
+    uint8_t r[120];                                    // 20 samples per read (the I2C driver buffers 128 bytes)
+    for (int done = 0; done < samples;) {
+      const int m = samples - done < 20 ? samples - done : 20;
+      if (!rd(imuAddr, 0x17, r, (uint8_t)(m * 6))) break;
+      for (int i = 0; i < m; i++, done++) {
+        if (skip > 0) { skip--; continue; }
+        const uint8_t* p = r + i * 6;
+        const int16_t x = (int16_t)(p[0] | (p[1] << 8)), y = (int16_t)(p[2] | (p[3] << 8)), z = (int16_t)(p[4] | (p[5] << 8));
+        if (!x && !y && !z) continue;
+        xyz[n][0] = x * k; xyz[n][1] = y * k; xyz[n][2] = z * k;
+        n++;
+      }
+    }
+  }
+  wr(imuAddr, 0x14, 0x0A);   // leave FIFO read mode (FIFO_RD_MODE cleared), keep streaming
+  static bool logged = false;
+  if (!logged && n > 0) { logged = true; Serial.printf("[hal] imu fifo: %d samples since the last wake-up (about 31 a second expected)\n", n); }
+  return n;
+}
+
 static Preferences prefs;
 
 bool EspPlatform::loadSave(void* buf, uint32_t len) {
@@ -552,6 +634,9 @@ void idleWait(uint32_t ms) {
 }
 
 bool EspPlatform::netOpen() {
+#if !KK_RADIO
+  return false;   // built with -DKK_RADIO=0: no radio at all, Explore Together shows "(no radio on this device)"
+#endif
   if (netUp) return true;
   WiFi.mode(WIFI_STA);
   WiFi.disconnect();
