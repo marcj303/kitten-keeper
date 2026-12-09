@@ -10,6 +10,13 @@
 #include "motion.h"
 #include "netplay.h"
 
+// KK_OWNER build flag: the owner's name as a single-word token, not a quoted string.
+#ifdef KK_OWNER
+#define KK_STR_(x) #x
+#define KK_STR(x) KK_STR_(x)
+#define KK_OWNER_NAME KK_STR(KK_OWNER)
+#endif
+
 namespace cat {
 
 // ---- layout ----

@@ -176,6 +176,14 @@ void Game::screenMode(Canvas& cv) {
   };
   word("KITTEN", 10, 0.0f, rgb(140, 255, 250), rgb(30, 160, 200));
   word("KEEPER", 46, 1.6f, rgb(255, 150, 245), rgb(170, 40, 170));
+#ifdef KK_OWNER_NAME
+  {
+    const char* t = "for " KK_OWNER_NAME;
+    const int x0 = W / 2 - Canvas::textWidth(t, 2) / 2;
+    for (int ox = -1; ox <= 1; ox++) for (int oy = -1; oy <= 1; oy++) if (ox || oy) cv.text(x0 + ox, 73 + oy, t, kSky.top, 2);
+    cv.text(x0, 73, t, rgb(255, 240, 160), 2);
+  }
+#endif
   // the star of the show: a kitten, hearts floating up
   cv.ellipse(92, 162, 22, 3, rgb(14, 8, 30));
   CatDraw d;
@@ -1165,7 +1173,11 @@ void Game::screenAlarmRing(Canvas& cv) {
   drawCat(cv, 92 + sh, 160, d);
   drawBubble(cv, 92, 78, ((int)(anim_ * 3) % 2) ? "MEOW!!" : "MROW!");
   if (button(cv, 8, 184, 80, 32, "STOP", GREEN)) {
+#ifdef KK_OWNER_NAME
+    toast("Good morning, " KK_OWNER_NAME "!");
+#else
     toast("Good morning!");
+#endif
     pet.petIt(4);
     setScreen(S_HOME);
   }

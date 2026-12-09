@@ -13,8 +13,15 @@ static const char* const kNames[] = {
   "Mittens", "Pickles", "Biscuit", "Noodle", "Waffles", "Pumpkin", "Muffin", "Tofu",
   "Ziggy", "Pepper", "Olive", "Bean", "Mochi", "Nugget", "Sprout", "Clover",
   "Peanut", "Misty", "Boots", "Gizmo", "Tigger", "Luna", "Simba", "Cleo",
-  "Squeegee", "Wunkus", "Fluffy", "IceCream", "Snowy", "Vroom", "Hellman", "Angel", "Scratchy", "Furryman", "Gerald", "Mr. Cheeks", "Paws"};
+  "Squeegee", "Wunkus", "Fluffy", "IceCream", "Snowy", "Vroom", "Hellman", "Angel", "Scratchy", "Furryman", "Gerald", "Mr. Cheeks", "Paws",
+#ifdef KK_OWNER_NAME
+  KK_OWNER_NAME,
+#endif
+};
 constexpr int kNameCount = sizeof(kNames) / sizeof(kNames[0]);
+#ifdef KK_OWNER_NAME
+static_assert(sizeof(KK_OWNER_NAME) <= sizeof(PetData::name), "KK_OWNER is longer than a cat name");
+#endif
 
 
 Game::Game(Platform* p) : plat(p), pet(sv.pet) {
@@ -166,7 +173,11 @@ void Game::begin() {
 
   updateClock();
   nameSeed_ = (int)(pet.rnd() % kNameCount);
+#ifdef KK_OWNER_NAME
+  strncpy(nameBuf_, KK_OWNER_NAME, sizeof(nameBuf_) - 1);
+#else
   strncpy(nameBuf_, kNames[nameSeed_], sizeof(nameBuf_) - 1);
+#endif
   customName_[0] = 0;
 
   if (sv.mode != MODE_UNSET) sv.mode = MODE_EASY;   // Hard mode is gone: a Hard save carries on as Easy
