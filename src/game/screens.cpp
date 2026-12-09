@@ -105,11 +105,24 @@ bool Game::stepper(Canvas& cv, int x, int y, int w, const char* label, int& val,
 // The title screen (first run / after a reset): logo, a kitten, a little parade, and START.
 // The title screen's "Neon Night" sky: violet gradient, twinkling stars, drifting aurora ribbons, a crescent moon and
 // (optionally) the city rooftops. Shared by the title and the breed picker so they match.
+// KK_SKY build flag picks the sky colours: 0 purple, 1 pink, 2 teal.
+#ifndef KK_SKY
+#define KK_SKY 0
+#endif
+struct SkyTheme { Color top, mid, bot, roof; uint8_t aurora[3][3]; };
+static const SkyTheme kSkies[] = {
+  {rgb(14, 10, 40), rgb(40, 20, 90), rgb(90, 30, 120), rgb(26, 16, 50), {{60, 230, 170}, {90, 160, 255}, {230, 90, 220}}},
+  {rgb(40, 8, 30), rgb(100, 20, 70), rgb(160, 50, 110), rgb(50, 12, 36), {{255, 150, 200}, {255, 200, 120}, {200, 120, 255}}},
+  {rgb(4, 24, 30), rgb(10, 60, 70), rgb(20, 100, 105), rgb(8, 30, 36), {{80, 240, 200}, {120, 200, 255}, {200, 255, 160}}},
+};
+static_assert(KK_SKY >= 0 && KK_SKY < (int)(sizeof(kSkies) / sizeof(kSkies[0])), "KK_SKY out of range");
+static const SkyTheme& kSky = kSkies[KK_SKY];
+
 static void drawNeonSky(Canvas& cv, float anim_, int auroraY, bool roofs, int moonX = 156, int moonY = 112) {
-  // "Neon Night": a deep violet sky, twinkling stars, glowing aurora ribbons, neon logo, city rooftops
+  // "Neon Night": a deep sky, twinkling stars, glowing aurora ribbons, neon logo, city rooftops
   for (int y = 0; y < H; y++) {
     const int t = y * 512 / (H - 1);   // 0..512 across two colour stops
-    const Color c = t < 256 ? mix(rgb(14, 10, 40), rgb(40, 20, 90), t) : mix(rgb(40, 20, 90), rgb(90, 30, 120), t - 256);
+    const Color c = t < 256 ? mix(kSky.top, kSky.mid, t) : mix(kSky.mid, kSky.bot, t - 256);
     cv.hline(0, y, W, c);
   }
   for (int i = 0; i < 40; i++) {
@@ -120,7 +133,7 @@ static void drawNeonSky(Canvas& cv, float anim_, int auroraY, bool roofs, int mo
     if (tw > 0.95f) { const Color g = rgb(170, 160, 215); cv.set(x - 1, y, g); cv.set(x + 1, y, g); cv.set(x, y - 1, g); cv.set(x, y + 1, g); }
   }
   {   // aurora ribbons that drift slowly
-    static const uint8_t col[3][3] = {{60, 230, 170}, {90, 160, 255}, {230, 90, 220}};
+    const uint8_t (&col)[3][3] = kSky.aurora;
     static const int amp[3] = {6, 5, 4}; const int off[3] = {auroraY, auroraY + 10, auroraY + 20};
     for (int b = 0; b < 3; b++)
       for (int x = 0; x < W; x++) {
@@ -131,14 +144,14 @@ static void drawNeonSky(Canvas& cv, float anim_, int auroraY, bool roofs, int mo
         }
       }
   }
-  cv.disc(moonX, moonY, 10, rgb(255, 246, 200)); cv.disc(moonX + 5, moonY - 4, 9, mix(rgb(14, 10, 40), rgb(40, 20, 90), moonY * 512 / (H - 1) > 256 ? 256 : moonY * 512 / (H - 1)));   // crescent moon
+  cv.disc(moonX, moonY, 10, rgb(255, 246, 200)); cv.disc(moonX + 5, moonY - 4, 9, mix(kSky.top, kSky.mid, moonY * 512 / (H - 1) > 256 ? 256 : moonY * 512 / (H - 1)));   // crescent moon
   if (roofs) {
   {   // rooftops with lit windows
     static const int bx[5] = {0, 38, 66, 116, 144}, bw[5] = {40, 30, 52, 30, 40}, bh[5] = {40, 28, 22, 34, 26};
     static const int wOff[5] = {0, 0, 0, 12, 0};   // the 4th building's lit windows sit over at its right side, clear of the kitten's name
     for (int k = 0; k < 5; k++) {
       const int top = H - 20 - bh[k];
-      cv.rect(bx[k], top, bw[k], H - top, rgb(26, 16, 50));
+      cv.rect(bx[k], top, bw[k], H - top, kSky.roof);
       for (int wy = top + 6; wy < H - 30; wy += 9)
         for (int wx = bx[k] + 4; wx < bx[k] + bw[k] - 4; wx += 8)
           if (((wx * 7 + wy) % 5) < 2) cv.rect(wx + wOff[k], wy, 3, 4, rgb(255, 214, 120));
