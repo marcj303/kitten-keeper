@@ -853,6 +853,10 @@ void Game::screenExplore(Canvas& cv) {
     g.dAct = act; g.dArg = arg; g.state = 2; g.dOpenT = g.t;
     sound(SND_BLOOP);
   };
+  auto hiddenHermitShop = [&]() {
+    if (sv.ex.flags & 64) dialog("THE HIDDEN HERMIT", "The amulet suits you.", "Swift and strong. Go!", nullptr, "BYE", nullptr, 0, 0);
+    else dialog("THE HIDDEN HERMIT", "You found me! My WILD", "AMULET: +15% attack and", "+15% speed. 40 hairballs.", "BUY (40)", "NO", 3, 0);
+  };
   // green zone: a heavier/stronger cat gets a wider one; it jumps somewhere new (and changes size a bit) after every swing
   auto rollZone = [&]() {
     const float base = clampf(0.10f + 0.025f * (pet.power() - 0.9f), 0.06f, 0.17f);   // half-width (was twice this)
@@ -1116,8 +1120,11 @@ void Game::screenExplore(Canvas& cv) {
             if (sv.slowItem) dialog("THE HERMIT", "The charm protects you.", "Go well, little one.", nullptr, "BYE", nullptr, 0, 0);
             else dialog("THE HERMIT", "A COZY CHARM, for 10", "hairballs. Your needs", "drop 15% slower.", "BUY (10)", "NO", 1, 0);
           } else if (g.room == P_SECRET) {
-            if (sv.ex.flags & 64) dialog("THE HIDDEN HERMIT", "The amulet suits you.", "Swift and strong. Go!", nullptr, "BYE", nullptr, 0, 0);
-            else dialog("THE HIDDEN HERMIT", "You found me! My WILD", "AMULET: +15% attack and", "+15% speed. 40 hairballs.", "BUY (40)", "NO", 3, 0);
+#ifdef KK_OWNER_NAME
+            dialog("THE HIDDEN HERMIT", "Psst... " KK_OWNER_NAME "!", "You found my secret cave.", "You are very clever!", "OK", nullptr, 5, 0);
+#else
+            hiddenHermitShop();
+#endif
           } else if (g.room == P_KING) {
             if (sv.ex.flags & 4) { const bool any = !((sv.ownHat >> HAT_COWBOY) & 1) || !((sv.ownNeck >> NK_BANDANA) & 1) || !((sv.ownCollar >> BD_WINGS) & 1); dialog("ALLEY KING", "Back for a rematch?", any ? "Win a prize from my stash:" : "Beat me again for", any ? "Cowboy Hat, Bandana, Wings" : "20 hairballs!", "FIGHT!", "NO", 2, 0); }
             else dialog("ALLEY KING", "Who dares enter MY lair?", "Only 10 HAIRBALL hits can", "beat me! DEFEND my leaps!", "FIGHT!", "RUN", 2, 0);
@@ -1641,7 +1648,7 @@ void Game::screenExplore(Canvas& cv) {
       else if (g.dAct == 3) {   // the Hidden Hermit's amulet
         if (sv.coins >= 40) { sv.coins -= 40; sv.ex.flags |= 64; updateToys(); sound(SND_WIN); say("You feel strong and swift!"); autosave(true); }
         else { sound(SND_LOSE); say("Not enough hairballs!"); }
-      }
+      } else if (g.dAct == 5) hiddenHermitShop();   // the owner's message leads on to the amulet
     }
     if (two && button(cv, 96, 140, 70, 20, g.dB, C_PURP, ready) && ready) g.state = 0;
   }
