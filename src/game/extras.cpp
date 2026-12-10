@@ -592,9 +592,21 @@ void Game::takePhoto(int stage) {
 // seasons, holidays and birthdays
 // ---------------------------------------------------------------------------------------
 
+// KK_OWNER_BDAY_MONTH and KK_OWNER_BDAY_DAY build flags: the owner's birthday, a holiday that wins over the seasons.
+#if defined(KK_OWNER_BDAY_MONTH) != defined(KK_OWNER_BDAY_DAY)
+#error "Set both KK_OWNER_BDAY_MONTH and KK_OWNER_BDAY_DAY, or neither"
+#endif
+#if defined(KK_OWNER_BDAY_MONTH) && defined(KK_OWNER_BDAY_DAY)
+static_assert(KK_OWNER_BDAY_MONTH >= 1 && KK_OWNER_BDAY_MONTH <= 12, "KK_OWNER_BDAY_MONTH out of range");
+static_assert(KK_OWNER_BDAY_DAY >= 1 && KK_OWNER_BDAY_DAY <= 31, "KK_OWNER_BDAY_DAY out of range");
+#endif
+
 int Game::season() const {
   if (!epoch) return SEASON_NONE;
   const DateTime t = fromEpoch(epoch);
+#if defined(KK_OWNER_BDAY_MONTH) && defined(KK_OWNER_BDAY_DAY)
+  if (t.month == KK_OWNER_BDAY_MONTH && t.day == KK_OWNER_BDAY_DAY) return SEASON_OWNER_BDAY;
+#endif
   if (t.month == 10 && t.day >= 24) return SEASON_HALLOWEEN;          // the last week of October
   if (t.month == 12 && t.day >= 20 && t.day <= 26) return SEASON_HOLIDAYS;
   if ((t.month == 12 && t.day == 31) || (t.month == 1 && t.day == 1)) return SEASON_NEWYEAR;
@@ -638,6 +650,7 @@ int Game::seasonalHat() const {
     case SEASON_HALLOWEEN: return HAT_PUMPKIN;
     case SEASON_HOLIDAYS: return HAT_SANTA;
     case SEASON_NEWYEAR: return HAT_PARTY;
+    case SEASON_OWNER_BDAY: return HAT_PARTY;
     default: return 0;
   }
 }
@@ -685,9 +698,15 @@ void Game::updateSpecialDays() {
   const int s = season();
   if (s != SEASON_NONE && sv.x8.seasonSeen != s) {
     sv.x8.seasonSeen = (uint8_t)s;
-    static const char* hi[5] = {"", "Happy Halloween! Boo!", "Brr, it's snowing out there!", "Happy holidays!", "Happy New Year!"};
+    static const char* hi[6] = {"", "Happy Halloween! Boo!", "Brr, it's snowing out there!", "Happy holidays!", "Happy New Year!",
+#ifdef KK_OWNER_NAME
+                                "Happy birthday, " KK_OWNER_NAME "!"
+#else
+                                "Happy birthday!"
+#endif
+    };
     toast("%s", hi[s]);
-    if (s == SEASON_HALLOWEEN || s == SEASON_HOLIDAYS || s == SEASON_NEWYEAR) giftArrives(2);   // a present for the occasion
+    if (s == SEASON_HALLOWEEN || s == SEASON_HOLIDAYS || s == SEASON_NEWYEAR || s == SEASON_OWNER_BDAY) giftArrives(2);   // a present for the occasion
     dirty_ = true;
   } else if (s == SEASON_NONE && sv.x8.seasonSeen) sv.x8.seasonSeen = 0;
   // good care: at the first visit home on a new day, a cat who is healthy, fed and content adds a day to the streak
@@ -719,7 +738,7 @@ void Game::drawSeasonalDecor(Canvas& cv) {
     const Color f = glow ? rgb(255, 230, 110) : rgb(255, 190, 80);
     cv.tri(x - 6, y - 7, x - 3, y - 7, x - 4, y - 10, f); cv.tri(x + 3, y - 7, x + 6, y - 7, x + 4, y - 10, f);
     cv.hline(x - 4, y - 3, 9, f); cv.set(x - 2, y - 4, f); cv.set(x + 2, y - 4, f);
-  } else if (s == SEASON_HOLIDAYS || s == SEASON_NEWYEAR) {
+  } else if (s == SEASON_HOLIDAYS || s == SEASON_NEWYEAR || s == SEASON_OWNER_BDAY) {
     const int x = 132, y = 182;
     cv.rect(x - 8, y - 12, 16, 12, ol); cv.rect(x - 7, y - 11, 14, 10, rgb(200, 50, 70));
     cv.vline(x, y - 11, 10, rgb(250, 220, 90)); cv.hline(x - 7, y - 7, 14, rgb(250, 220, 90));

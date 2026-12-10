@@ -66,7 +66,7 @@ enum Milestone : uint8_t {
   MS_LAP, MS_FURNI, MS_GROWN, MS_SENIOR, MS_COUNT
 };
 // Seasons and special days (from the real-time clock)
-enum Season : uint8_t { SEASON_NONE, SEASON_HALLOWEEN, SEASON_WINTER, SEASON_HOLIDAYS, SEASON_NEWYEAR };
+enum Season : uint8_t { SEASON_NONE, SEASON_HALLOWEEN, SEASON_WINTER, SEASON_HOLIDAYS, SEASON_NEWYEAR, SEASON_OWNER_BDAY };
 
 enum ConfirmId : uint8_t { CF_NONE, CF_RESET, CF_NEWCAT, CF_SKIN };
 
